@@ -2,7 +2,7 @@ schema_version: "vyges-upstream-v1"
 upstream:
   type: "standalone"
   repo: https://github.com/openhwgroup/cva6
-  commit: 203b2e68eb343b1b503c9d5ec68f3f68a9f8342a
+  commit: 90790e9061b359875a286ff2d7198b08e5f61819
   extracted_at: "2026-04-01T06:13:38Z"
 import:
   rtl:
