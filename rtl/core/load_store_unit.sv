@@ -149,6 +149,8 @@ module load_store_unit
     output ypb_amo_req_t ypb_amo_req_o,
     // AMO response - DCACHE
     input ypb_amo_rsp_t ypb_amo_rsp_i,
+    // AMO response, rdata as written to rd - COMMIT_STAGE
+    output ypb_amo_rsp_t amo_rsp_o,
     // Load cache response - DCACHE
     output ypb_load_req_t ypb_load_req_o,
     // Load cache request - DCACHE
@@ -354,6 +356,8 @@ module load_store_unit
     assign pmp_fetch_arsp.fetch_exception = 'h0;
     assign pmp_fetch_arsp.fetch_valid_next = 1'b0;
 
+    // No page table walker: its YPB port is idle
+    assign ypb_mmu_ptw_req_o = '0;
     assign itlb_miss_o = 1'b0;
     assign dtlb_miss_o = 1'b0;
     assign dtlb_hit = 1'b1;
@@ -475,6 +479,7 @@ module load_store_unit
       // to memory arbiter
       .ypb_amo_req_o        (ypb_amo_req_o),
       .ypb_amo_rsp_i        (ypb_amo_rsp_i),
+      .amo_rsp_o            (amo_rsp_o),
       .ypb_store_req_o      (ypb_store_req_o),
       .ypb_store_rsp_i      (ypb_store_rsp_i),
       //Trigger module
@@ -653,11 +658,9 @@ module load_store_unit
   // 12 bit are the same anyway
   // and we can always generate the byte enable from the address at hand
 
-  if (CVA6Cfg.IS_XLEN64) begin : gen_8b_be
-    assign be_i = be_gen(vaddr_i[2:0], extract_transfer_size(fu_data_i.operation));
-  end else begin : gen_4b_be
-    assign be_i = be_gen_32(vaddr_i[1:0], extract_transfer_size(fu_data_i.operation));
-  end
+  assign be_i = be_gen(
+      vaddr_i[$clog2(CVA6Cfg.XLEN/8)-1:0], extract_transfer_size(fu_data_i.operation)
+  );
 
   // ------------------------
   // Misaligned Exception

@@ -149,12 +149,6 @@ module ex_stage
     output logic fpu_early_valid_o,
     // ALU2 instruction is valid - ISSUE_STAGE
     input logic [CVA6Cfg.NrIssuePorts-1:0] alu2_valid_i,
-    // CVXIF instruction is valid - ISSUE_STAGE
-    input logic [CVA6Cfg.NrIssuePorts-1:0] x_valid_i,
-    // CVXIF is ready - ISSUE_STAGE
-    output logic x_ready_o,
-    // CVXIF undecoded instruction
-    input logic [31:0] x_off_instr_i,
     // CVXIF transaction ID - ISSUE_STAGE
     output logic [CVA6Cfg.TRANS_ID_BITS-1:0] x_trans_id_o,
     // CVXIF exception - ISSUE_STAGE
@@ -171,8 +165,6 @@ module ex_stage
     input logic x_result_valid_i,
     input x_result_t x_result_i,
     output logic x_result_ready_o,
-    // CVXIF Issue transaction rejected -> illegal instruction - ISSUE_STAGE
-    input logic x_transaction_rejected_i,
     //Trigger module communication
     output logic [CVA6Cfg.VLEN-1:0] sdtrig_lsu_inputs_operand_a_o,
     output logic [CVA6Cfg.XLEN-1:0] sdtrig_lsu_inputs_operand_c_o,
@@ -239,6 +231,8 @@ module ex_stage
     output ypb_amo_req_t ypb_amo_req_o,
     // AMO response - DCACHE
     input ypb_amo_rsp_t ypb_amo_rsp_i,
+    // AMO response, rdata as written to rd - COMMIT_STAGE
+    output ypb_amo_rsp_t amo_rsp_o,
     // Load cache response - DCACHE
     output ypb_load_req_t ypb_load_req_o,
     // Load cache request - DCACHE
@@ -321,10 +315,10 @@ module ex_stage
     rs2_forwarding = rs2_forwarding_i[0];
 
     if (CVA6Cfg.SuperscalarEn) begin
-      if (one_cycle_select[1]) begin
-        one_cycle_data = fu_data_i[1];
-        rs1_forwarding = rs1_forwarding_i[1];
-        rs2_forwarding = rs2_forwarding_i[1];
+      if (one_cycle_select[CVA6Cfg.NrIssuePorts-1]) begin
+        one_cycle_data = fu_data_i[CVA6Cfg.NrIssuePorts-1];
+        rs1_forwarding = rs1_forwarding_i[CVA6Cfg.NrIssuePorts-1];
+        rs2_forwarding = rs2_forwarding_i[CVA6Cfg.NrIssuePorts-1];
       end
     end
   end
@@ -431,8 +425,8 @@ module ex_stage
   always_comb begin
     mult_data = mult_valid_i[0] ? fu_data_i[0] : '0;
     if (CVA6Cfg.SuperscalarEn) begin
-      if (mult_valid_i[1]) begin
-        mult_data = fu_data_i[1];
+      if (mult_valid_i[CVA6Cfg.NrIssuePorts-1]) begin
+        mult_data = fu_data_i[CVA6Cfg.NrIssuePorts-1];
       end
     end
   end
@@ -467,8 +461,8 @@ module ex_stage
       always_comb begin
         fpu_data = fpu_valid_i[0] ? fu_data_i[0] : '0;
         if (CVA6Cfg.SuperscalarEn) begin
-          if (fpu_valid_i[1]) begin
-            fpu_data = fu_data_i[1];
+          if (fpu_valid_i[CVA6Cfg.NrIssuePorts-1]) begin
+            fpu_data = fu_data_i[CVA6Cfg.NrIssuePorts-1];
           end
         end
       end
@@ -539,9 +533,9 @@ module ex_stage
     lsu_tinst = tinst_i[0];
 
     if (CVA6Cfg.SuperscalarEn) begin
-      if (lsu_valid_i[1]) begin
-        lsu_data  = fu_data_i[1];
-        lsu_tinst = tinst_i[1];
+      if (lsu_valid_i[CVA6Cfg.NrIssuePorts-1]) begin
+        lsu_data  = fu_data_i[CVA6Cfg.NrIssuePorts-1];
+        lsu_tinst = tinst_i[CVA6Cfg.NrIssuePorts-1];
       end
     end
   end
@@ -616,6 +610,7 @@ module ex_stage
       // DCACHE interfaces
       .ypb_amo_req_o          (ypb_amo_req_o),
       .ypb_amo_rsp_i          (ypb_amo_rsp_i),
+      .amo_rsp_o              (amo_rsp_o),
       .ypb_store_req_o        (ypb_store_req_o),
       .ypb_store_rsp_i        (ypb_store_rsp_i),
       .ypb_load_req_o         (ypb_load_req_o),
@@ -654,31 +649,15 @@ module ex_stage
     assign sdtrig_lsu_inputs_valid_o = '0;
   end
 
-  if (CVA6Cfg.CvxifEn) begin : gen_cvxif
-    fu_data_t cvxif_data;
-    always_comb begin
-      cvxif_data = x_valid_i[0] ? fu_data_i[0] : '0;
-      if (CVA6Cfg.SuperscalarEn) begin
-        if (x_valid_i[1]) begin
-          cvxif_data = fu_data_i[1];
-        end
-      end
-    end
+  // The CV-X-IF result interface carries no exception (no memory interface)
+  assign x_exception_o = '0;
 
+  if (CVA6Cfg.CvxifEn) begin : gen_cvxif
     cvxif_fu #(
         .CVA6Cfg(CVA6Cfg),
-        .exception_t(exception_t),
         .x_result_t(x_result_t)
     ) cvxif_fu_i (
-        .clk_i,
-        .rst_ni,
-        .x_valid_i(|x_valid_i),
-        .x_trans_id_i(cvxif_data.trans_id),
-        .x_illegal_i(x_transaction_rejected_i),
-        .x_off_instr_i,
-        .x_ready_o,
         .x_trans_id_o,
-        .x_exception_o,
         .x_result_o,
         .x_valid_o,
         .x_we_o,
@@ -690,7 +669,6 @@ module ex_stage
   end else begin : gen_no_cvxif
     assign x_result_ready_o = '0;
     assign x_trans_id_o     = '0;
-    assign x_exception_o    = '0;
     assign x_result_o       = '0;
     assign x_valid_o        = '0;
     assign x_we_o           = '0;

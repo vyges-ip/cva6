@@ -319,7 +319,8 @@ module load_unit
   logic stall_ypb, stall_translation;
   logic data_req;
 
-  assign ypb_load_req_o.kill_req = kill_req_q || kill_s1;
+  assign ypb_load_req_o.flush_inflight = kill_req_q || kill_s1;
+  assign ypb_load_req_o.flush_presented = 1'b0;
 
   // Non-idempotent stall, which gates the request itself: such a load must not
   // leave until it is the oldest in flight.
@@ -437,11 +438,7 @@ module load_unit
   // phase with TwoPhaseReq, the physical phase without, held until it is granted.
   assign ypb_load_req_o.be = (!CVA6Cfg.TwoPhaseReq && ypb_a_state_q == REGISTRED) ? be_q
                                                                                 : lsu_ctrl_i.be;
-  assign ypb_load_req_o.size = (CVA6Cfg.IS_XLEN64) ? ariane_pkg::size_gen(
-      ypb_load_req_o.be
-  ) : ariane_pkg::size_gen_32(
-      ypb_load_req_o.be
-  );
+  assign ypb_load_req_o.size = ariane_pkg::size_gen(ypb_load_req_o.be);
   assign ypb_load_req_o.wdata = '0;
   assign ypb_load_req_o.aid = (!CVA6Cfg.TwoPhaseReq && ypb_a_state_q == REGISTRED) ?
       CVA6Cfg.IdWidth'(aid_q) : CVA6Cfg.IdWidth'(ldbuf_windex);
